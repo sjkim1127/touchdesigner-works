@@ -90,6 +90,7 @@ def onFrameStart(frame):
     if my < -0.001 or my > 1.001: my = (my + 1.0) * 0.5
     mx = max(0.0, min(1.0, mx))
     my = max(0.0, min(1.0, my))
+    my = 1.0 - my  # screen-space y is top-down; sim expects bottom-up
     aspect = 16.0 / 9.0
     mxx = (mx - 0.5) * 2.0 * aspect
     myy = (my - 0.5) * 2.0
