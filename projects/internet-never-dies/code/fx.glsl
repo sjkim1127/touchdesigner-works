@@ -38,20 +38,9 @@ void main(){
     float g = 0.0;
 
     // CRT curvature subtle in Memory, stronger in Collapse
-    float crt = clamp(uCRT,0.0,1.0) * mix(0.35, 1.0, wCollapse + 0.5*wOverload);
-
-    vec2 cuv = uv - 0.5;
-    float k = 0.12 * crt;
-    float r2 = dot(cuv,cuv);
-    cuv = cuv * (1.0 + k*r2 + k*k*r2*r2);
-    vec2 uv2 = cuv + 0.5;
-
-    // Pixelation: gentle by default, more in Overload/Collapse
-    float basePix = mix(1.0, 180.0, clamp(uPixelation,0.0,1.0));
-    float pixAmt = mix(basePix, 90.0, wOverload*0.3 + wCollapse*0.6);
-    vec2 puv = floor(uv2 * vec2(pixAmt * (res.x/res.y), pixAmt)) / vec2(pixAmt*(res.x/res.y), pixAmt) + 0.5/vec2(pixAmt*(res.x/res.y), pixAmt);
-    float pixMix = clamp(uPixelation * 0.5 + wOverload*0.08 + wCollapse*0.35, 0.0, 1.0);
-    vec2 suv = mix(uv2, puv, pixMix);
+    // Spatial distortion bypassed for accurate interaction mapping
+    vec2 uv2 = uv;
+    vec2 suv = uv;
 
     // Frame tearing / displacement - mostly Collapse
     

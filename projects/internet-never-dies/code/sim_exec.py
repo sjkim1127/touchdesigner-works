@@ -53,16 +53,6 @@ def onFrameStart(frame):
         pass
 
     # inputs
-    mx, my, lsel = 0.5, 0.5, 0.0
-    inp = op(pth + '/in_input')
-    if inp and inp.numChans > 0:
-        names = {c.name: i for i, c in enumerate(inp.chans())}
-        def g(nm, d=0.0):
-            i = names.get(nm)
-            return float(inp[i]) if i is not None else d
-        mx, my = g('mouse_u', 0.5), g('mouse_v', 0.5)
-        lsel = g('lselect', 0.0)
-
     state_id, state_intensity = 0.0, 0.0
     stin = op(pth + '/in_state')
     if stin and stin.numChans > 0:
@@ -72,6 +62,32 @@ def onFrameStart(frame):
             return float(stin[i]) if i is not None else d
         state_id = gs('state_id', 0.0)
         state_intensity = gs('state_intensity', 0.0)
+
+    # Panel-local input (DISPLAY container). Fallback to in_input only if panel missing.
+    panel = op('/project1/INTERNET_NEVER_DIES/INPUT/panel_display')
+    mx, my, lsel, inside = 0.5, 0.5, 0.0, 0.0
+    used_panel = False
+    if panel and panel.numChans > 0:
+        pn = {c.name: i for i, c in enumerate(panel.chans())}
+        def gp(nm, d=0.0):
+            i = pn.get(nm)
+            return float(panel[i]) if i is not None else d
+        inside = gp('inside', 0.0)
+        # use insideu/insidev for letterbox-correct coords
+        mx = gp('insideu', gp('u', 0.5))
+        my = gp('insidev', gp('v', 0.5))
+        lsel = gp('lselect', 0.0)
+        used_panel = True
+    else:
+        inp = op(pth + '/in_input')
+        if inp and inp.numChans > 0:
+            names = {c.name: i for i, c in enumerate(inp.chans())}
+            def g(nm, d=0.0):
+                i = names.get(nm)
+                return float(inp[i]) if i is not None else d
+            mx, my = g('mouse_u', 0.5), g('mouse_v', 0.5)
+            lsel = g('lselect', 0.0)
+            inside = 1.0
 
     S = me.fetch('sim2', None)
     if S is None or S['n'] != Ntarget or reset_pulse:
@@ -85,14 +101,27 @@ def onFrameStart(frame):
         dt *= 0.5
     sim_dt = dt * max(0.2, speed)
 
-    # normalize mouse to 0..1 (handles -1..1 or 0..1 inputs)
-    if mx < -0.001 or mx > 1.001: mx = (mx + 1.0) * 0.5
-    if my < -0.001 or my > 1.001: my = (my + 1.0) * 0.5
-    mx = max(0.0, min(1.0, mx))
-    my = max(0.0, min(1.0, my))
+    # Camera-accurate mapping (no conditional normalization)
+    cam = op('/project1/INTERNET_NEVER_DIES/ICON_RENDER/cam_main')
+    ren = op('/project1/INTERNET_NEVER_DIES/ICON_RENDER/render_icons')
     aspect = 16.0 / 9.0
-    mxx = (mx - 0.5) * 2.0 * aspect
-    myy = (my - 0.5) * 2.0
+    orthow = 3.6
+    try:
+        orthow = float(cam.par.orthowidth.eval())
+        rw = float(ren.par.resolutionw.eval())
+        rh = float(ren.par.resolutionh.eval())
+        if rw > 0 and rh > 0:
+            aspect = rw / rh
+    except Exception:
+        pass
+    orthoh = orthow / aspect
+    # clamp panel UVs to [0,1]
+    mx = 0.0 if mx < 0.0 else (1.0 if mx > 1.0 else mx)
+    my = 0.0 if my < 0.0 else (1.0 if my > 1.0 else my)
+    mxx = (2.0 * mx - 1.0) * (orthow * 0.5)
+    myy = (2.0 * my - 1.0) * (orthoh * 0.5)
+    if used_panel and inside <= 0.5:
+        lsel = 0.0
     pmx, pmy = float(S.get('pmx', mxx)), float(S.get('pmy', myy))
     mvx = (mxx - pmx) / max(dt, 1e-4)
     mvy = (myy - pmy) / max(dt, 1e-4)
@@ -139,9 +168,11 @@ def onFrameStart(frame):
 
     # physics
     g_acc = -2.4
-    floor_y = -0.92
-    ceil_y = 1.05
-    wall = aspect + 0.08
+    halfW = orthow * 0.5
+    halfH = orthoh * 0.5
+    floor_y = -halfH + 0.06
+    ceil_y = halfH - 0.06
+    wall = halfW - 0.04
     bounce = 0.28
     friction = 0.86
     air = 0.995
