@@ -70,6 +70,7 @@ Sub-components:
 
 - Generated procedural assets (icons/dialogs/backgrounds) were created with Python/Pillow scripts in `code/`.
 - Cloud textures: [Clouds with Transparency](https://opengameart.org/content/clouds-with-transparency) by WickedInsignia, **CC0** (OpenGameArt).
+- XP background photo: [Rolling hills of the Napa valley](https://commons.wikimedia.org/wiki/File:Rolling_hills_of_the_Napa_valley.jpg) by nigelpepper, **CC BY 2.0** (Wikimedia Commons), cropped/resized for use as background.
 
 ## Notes
 
