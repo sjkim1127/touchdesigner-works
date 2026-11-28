@@ -69,16 +69,8 @@ void main(){
     col.g = sampleSrc(sTD2DInputs[0], suv).g;
     col.b = sampleSrc(sTD2DInputs[0], suv + offB).b;
 
-    // Cursor glow - gentle in Memory, more intense in Overload/Collapse
-    vec2 m = vec2(uMouseU, 1.0-uMouseV);
-    float md = length((uv - m) * vec2(res.x/res.y,1.0));
-    float cursorGlow = exp(-md*md*0.0010) * (0.08 + uMouseSpeed*0.25);
-    vec3 glowCol = mix(vec3(0.7,0.95,1.0), vec3(0.8,1.0,0.7), wOverload);
-    glowCol = mix(glowCol, vec3(1.0,0.6,0.8), wCollapse);
-    col += glowCol * cursorGlow * mix(0.18, 0.35, wOverload + wCollapse);
+    // Mouse glow disabled
 
-    // Mouse reactive glow (no click)
-    col += glowCol * exp(-md*md*0.0015) * uMouseSpeed * 0.25;
 
     // Scanlines - subtle, stronger in Collapse
     float scan = sin(uv.y * res.y * 1.1) * 0.5 + 0.5;

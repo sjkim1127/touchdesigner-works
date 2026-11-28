@@ -1,8 +1,8 @@
 import numpy as np
-import math, random
+import math
 
-# INTERNET NEVER DIES - 4-phase simulation
-# 0 Memory, 1 Overload, 2 Collapse, 3 Rebirth
+# INTERNET NEVER DIES - physics simulation
+# Icons fall to ground, can be grabbed and thrown with mouse.
 
 def _getp(name, default):
     try:
@@ -14,41 +14,38 @@ def _init_state(n):
     rng = np.random.default_rng(42)
     s = {}
     s['n'] = n
-    # Spacious, peaceful initial layout
-    s['x'] = rng.uniform(-1.35, 1.35, n).astype(np.float32)
-    s['y'] = rng.uniform(-0.75, 0.75, n).astype(np.float32)
-    s['vx'] = rng.uniform(-0.0015, 0.0015, n).astype(np.float32)
-    s['vy'] = rng.uniform(-0.0015, 0.0015, n).astype(np.float32)
+    aspect = 16.0 / 9.0
+    s['x'] = rng.uniform(-aspect * 0.9, aspect * 0.9, n).astype(np.float32)
+    s['y'] = rng.uniform(-0.2, 0.95, n).astype(np.float32)
+    s['vx'] = rng.uniform(-0.01, 0.01, n).astype(np.float32)
+    s['vy'] = rng.uniform(-0.01, 0.0, n).astype(np.float32)
     s['depth'] = rng.uniform(0.0, 1.0, n).astype(np.float32)
-    s['rot'] = rng.uniform(-25, 25, n).astype(np.float32)
-    s['rotv'] = rng.uniform(-0.15, 0.15, n).astype(np.float32)
+    s['rot'] = rng.uniform(-18, 18, n).astype(np.float32)
+    s['rotv'] = rng.uniform(-20, 20, n).astype(np.float32)
     s['base_scale'] = rng.uniform(0.55, 1.15, n).astype(np.float32)
-    big = rng.choice(n, size=max(3, n//24), replace=False)
+    big = rng.choice(n, size=max(3, n // 24), replace=False)
     s['base_scale'][big] *= 1.8
     s['depth'][big] = rng.uniform(0.75, 1.0, len(big)).astype(np.float32)
     s['icon'] = rng.integers(0, 32, n).astype(np.float32)
-    s['phase'] = rng.uniform(0, math.pi*2, n).astype(np.float32)
-    s['home_x'] = s['x'].copy()
-    s['home_y'] = s['y'].copy()
+    s['phase'] = rng.uniform(0, math.pi * 2, n).astype(np.float32)
     s['glitch'] = np.zeros(n, dtype=np.float32)
+    s['grab'] = -1
+    s['grab_off'] = np.array([0.0, 0.0], dtype=np.float32)
+    s['pmx'] = 0.0
+    s['pmy'] = 0.0
+    s['last_lsel'] = 0.0
     s['t'] = 0.0
-    s['last_click'] = 0.0
     return s
 
 def onFrameStart(frame):
     pth = '/project1/INTERNET_NEVER_DIES/SIMULATION'
-    tab = op(pth+'/table_sim')
-    if not tab: return
+    tab = op(pth + '/table_sim')
+    if not tab:
+        return
 
     Ntarget = max(20, min(300, int(_getp('Iconcount', 180))))
     speed = float(_getp('Movementspeed', 1.0))
-    radius = float(_getp('Interactionradius', 0.25))
-    attract = float(_getp('Attractionstrength', 0.6))
-    repel = float(_getp('Repulsionstrength', 1.2))
-    parallax = float(_getp('Parallaxstrength', 0.5))
     reduced = bool(_getp('Reducedmotion', False))
-    audio_react = float(_getp('Audioreactivity', 0.5))
-
     reset_pulse = False
     try:
         reset_pulse = (parent.InternetNeverDies.par.Resetsimulation.lastPulseFrame == absTime.frame)
@@ -56,35 +53,25 @@ def onFrameStart(frame):
         pass
 
     # inputs
-    mx, my, lsel, mspeed, click = 0.5, 0.5, 0.0, 0.0, 0.0
-    inp = op(pth+'/in_input')
+    mx, my, lsel = 0.5, 0.5, 0.0
+    inp = op(pth + '/in_input')
     if inp and inp.numChans > 0:
-        names = {c.name:i for i,c in enumerate(inp.chans())}
-        def g(nm,d=0.0):
+        names = {c.name: i for i, c in enumerate(inp.chans())}
+        def g(nm, d=0.0):
             i = names.get(nm)
             return float(inp[i]) if i is not None else d
-        mx, my = g('mouse_u',0.5), g('mouse_v',0.5)
-        lsel = g('lselect',0.0)
-        mspeed = g('mouse_speed',0.0)
-        click = g('click',0.0)
+        mx, my = g('mouse_u', 0.5), g('mouse_v', 0.5)
+        lsel = g('lselect', 0.0)
 
-    state_id, state_intensity, idle = 0.0, 0.0, 1.0
-    stin = op(pth+'/in_state')
+    state_id, state_intensity = 0.0, 0.0
+    stin = op(pth + '/in_state')
     if stin and stin.numChans > 0:
-        sn = {c.name:i for i,c in enumerate(stin.chans())}
-        def gs(nm,d=0.0):
-            i = sn.get(nm); return float(stin[i]) if i is not None else d
-        state_id = gs('state_id',0.0)
-        state_intensity = gs('state_intensity',0.0)
-        idle = gs('idle',1.0)
-
-    bass=mid=high=transient=0.0
-    au = op(pth+'/in_audio')
-    if au and au.numChans > 0:
-        an = {c.name:i for i,c in enumerate(au.chans())}
-        def ga(nm,d=0.0):
-            i=an.get(nm); return float(au[i]) if i is not None else d
-        bass,mid,high,transient = ga('bass'),ga('mid'),ga('high'),ga('transient')
+        sn = {c.name: i for i, c in enumerate(stin.chans())}
+        def gs(nm, d=0.0):
+            i = sn.get(nm)
+            return float(stin[i]) if i is not None else d
+        state_id = gs('state_id', 0.0)
+        state_intensity = gs('state_intensity', 0.0)
 
     S = me.fetch('sim2', None)
     if S is None or S['n'] != Ntarget or reset_pulse:
@@ -92,176 +79,175 @@ def onFrameStart(frame):
         me.store('sim2', S)
 
     n = S['n']
-    dt = absTime.stepSeconds if absTime.stepSeconds > 0 else 1.0/60.0
-    sidf = float(max(0.0, min(3.0, state_id)))
-    sint = float(max(0.0, min(1.0, state_intensity)))
-
-    # phase weights
-    wMemory = max(0.0, 1.0 - abs(sidf - 0.0))
-    wOver = max(0.0, 1.0 - abs(sidf - 1.0))
-    wCollapse = max(0.0, 1.0 - abs(sidf - 2.0))
-    wRebirth = max(0.0, 1.0 - abs(sidf - 3.0))
-    # normalize softly
-    sw = wMemory+wOver+wCollapse+wRebirth + 1e-6
-    wMemory,wOver,wCollapse,wRebirth = wMemory/sw,wOver/sw,wCollapse/sw,wRebirth/sw
-
-    speed_mul = 0.38*wMemory + 0.85*wOver + 1.25*wCollapse + 0.55*wRebirth
-    chaos = 0.02*wMemory + 0.28*wOver + 1.0*wCollapse + 0.08*wRebirth
-    settle = 0.75*wMemory + 0.15*wOver + 0.0*wCollapse + 0.65*wRebirth
-
+    dt = absTime.stepSeconds if absTime.stepSeconds > 0 else 1.0 / 60.0
+    dt = min(dt, 1.0 / 30.0)
     if reduced:
-        chaos *= 0.2
-        speed_mul *= 0.6
-        mspeed_eff = mspeed * 0.25
-    else:
-        mspeed_eff = mspeed
+        dt *= 0.5
+    sim_dt = dt * max(0.2, speed)
 
-    t = S['t'] + dt * speed * speed_mul
-    S['t'] = t
-
-    x,y,vx,vy = S['x'],S['y'],S['vx'],S['vy']
-    depth = S['depth']
-    rot,rotv = S['rot'],S['rotv']
-    base_scale = S['base_scale']
-    phase = S['phase']
-    home_x,home_y = S['home_x'],S['home_y']
-    glitch = S['glitch']
-
-    aspect = 16.0/9.0
+    aspect = 16.0 / 9.0
     mxx = (mx - 0.5) * 2.0 * aspect
     myy = (my - 0.5) * 2.0
+    pmx, pmy = float(S.get('pmx', mxx)), float(S.get('pmy', myy))
+    mvx = (mxx - pmx) / max(dt, 1e-4)
+    mvy = (myy - pmy) / max(dt, 1e-4)
 
-    bass_f,mid_f,high_f,trans_f = bass*audio_react, mid*audio_react, high*audio_react, transient*audio_react
+    x, y = S['x'], S['y']
+    vx, vy = S['vx'], S['vy']
+    rot, rotv = S['rot'], S['rotv']
+    base_scale = S['base_scale']
+    depth = S['depth']
+    phase = S['phase']
+    glitch = S['glitch']
+    grab = int(S.get('grab', -1))
+    last_lsel = float(S.get('last_lsel', 0.0))
 
-    # Base drift - gentle in Memory, intense in Collapse
-    ang = t * (0.08 + 0.22*depth) + phase
-    drift_amp = 0.0008*wMemory + 0.0025*wOver + 0.006*wCollapse + 0.0015*wRebirth
-    vx += np.cos(ang) * drift_amp * (0.6 + 0.8*depth) * (1.0 + chaos)
-    vy += np.sin(ang*0.9 + phase*0.3) * drift_amp * 0.8 * (0.6 + 0.8*depth) * (1.0 + chaos)
+    # grab / release
+    if lsel > 0.5 and last_lsel <= 0.5:
+        # pick nearest icon to mouse
+        dx = x - mxx
+        dy = y - myy
+        d2 = dx * dx + dy * dy
+        i = int(np.argmin(d2))
+        if d2[i] < (0.35 * 0.35):
+            grab = i
+            S['grab_off'] = np.array([x[i] - mxx, y[i] - myy], dtype=np.float32)
+    if lsel <= 0.5 and last_lsel > 0.5:
+        if 0 <= grab < n:
+            # throw with mouse velocity
+            vx[grab] = np.clip(mvx * 0.03, -1.2, 1.2)
+            vy[grab] = np.clip(mvy * 0.03, -1.2, 1.2)
+            rotv[grab] = np.clip(mvx * 30.0, -180.0, 180.0)
+        grab = -1
 
-    # Idle settle / rebirth return
-    if idle > 0.5 or wRebirth > 0.3:
-        pull = settle * (0.0007 + 0.0015*wRebirth)
-        vx += (home_x - x) * pull
-        vy += (home_y - y) * pull
+    grabbed = np.zeros(n, dtype=bool)
+    if 0 <= grab < n and lsel > 0.5:
+        grabbed[grab] = True
+        off = S.get('grab_off', np.array([0.0, 0.0], dtype=np.float32))
+        x[grab] = mxx + float(off[0])
+        y[grab] = myy + float(off[1])
+        vx[grab] = np.clip(mvx * 0.02, -1.0, 1.0)
+        vy[grab] = np.clip(mvy * 0.02, -1.0, 1.0)
+        rotv[grab] = rotv[grab] * 0.8 + np.clip(mvx * 15.0, -120, 120) * 0.2
+    else:
+        grab = -1
 
-    # Mouse interaction
-    dxm = x - mxx
-    dym = y - myy
-    distm = np.sqrt(dxm*dxm + dym*dym) + 1e-5
-    near = (distm < radius).astype(np.float32)
+    # physics
+    g_acc = -2.4
+    floor_y = -0.92
+    ceil_y = 1.05
+    wall = aspect + 0.08
+    bounce = 0.28
+    friction = 0.86
+    air = 0.995
 
-    # Attraction (gentle in Memory)
-    if mspeed_eff < 0.9:
-        strength = attract * (1.0 - np.clip(distm / max(radius,1e-4), 0, 1)) * near
-        k = 0.0035*wMemory + 0.0045*wOver + 0.003*wCollapse + 0.0035*wRebirth
-        vx -= (dxm / distm) * strength * k
-        vy -= (dym / distm) * strength * k
+    # gravity
+    vy[~grabbed] += g_acc * sim_dt
+    # air drag
+    vx[~grabbed] *= air
+    vy[~grabbed] *= air
 
-    # Rapid movement repels/scatters
-    if mspeed_eff > 0.25:
-        rep = repel * mspeed_eff * (1.0 - np.clip(distm / (radius*1.6), 0, 1))
-        k = 0.003*wMemory + 0.005*wOver + 0.006*wCollapse + 0.004*wRebirth
-        vx += (dxm / distm) * rep * k
-        vy += (dym / distm) * rep * k
+    # integrate
+    x[~grabbed] += vx[~grabbed] * sim_dt
+    y[~grabbed] += vy[~grabbed] * sim_dt
+    rot[~grabbed] += rotv[~grabbed] * sim_dt
 
-    # Mouse-reactive swirl (no click)
-    S['last_click'] = click
-    swirl = (1.0 - np.clip(distm / (radius*1.4), 0, 1)) * near
-    vx += (-dym / distm) * swirl * 0.0015 * (0.6 + mspeed_eff)
-    vy += ( dxm / distm) * swirl * 0.0015 * (0.6 + mspeed_eff)
+    # collisions with ground
+    half_h = 0.055 * base_scale * (0.6 + 0.75 * depth)
+    half_w = 0.055 * base_scale * (0.6 + 0.75 * depth)
+    for i in range(n):
+        if grabbed[i]:
+            continue
+        hh = float(half_h[i])
+        hw = float(half_w[i])
+        if y[i] - hh < floor_y:
+            y[i] = floor_y + hh
+            if vy[i] < 0:
+                vy[i] = -vy[i] * bounce
+            vx[i] *= friction
+            rotv[i] *= 0.7
+            if abs(vy[i]) < 0.02:
+                vy[i] = 0.0
+            if abs(vx[i]) < 0.002:
+                vx[i] = 0.0
+            # settle rotation toward nearest flat angle
+            target_rot = round(rot[i] / 90.0) * 90.0
+            rot[i] += (target_rot - rot[i]) * min(1.0, sim_dt * 3.0)
+            rotv[i] += (0.0 - rotv[i]) * min(1.0, sim_dt * 4.0)
+        if y[i] + hh > ceil_y:
+            y[i] = ceil_y - hh
+            if vy[i] > 0:
+                vy[i] = -vy[i] * bounce
+        if x[i] - hw < -wall:
+            x[i] = -wall + hw
+            if vx[i] < 0:
+                vx[i] = -vx[i] * bounce
+        if x[i] + hw > wall:
+            x[i] = wall - hw
+            if vx[i] > 0:
+                vx[i] = -vx[i] * bounce
 
-    # Audio reactivity
-    vx += np.cos(phase + t*2.0) * bass_f * 0.001
-    vy += np.sin(phase*1.3 + t*2.0) * mid_f * 0.001
-    rng_audio = np.random.default_rng(int(t*100) % 10000)
-    glitch = np.clip(glitch + high_f*0.002, 0, 1)
+    # simple pair repulsion to avoid heavy overlap
+    cell = 0.16
+    # spatial hash
+    gx = np.floor((x + wall) / cell).astype(np.int32)
+    gy = np.floor((y - floor_y) / cell).astype(np.int32)
+    buckets = {}
+    for i in range(n):
+        key = (int(gx[i]), int(gy[i]))
+        buckets.setdefault(key, []).append(i)
+    for i in range(n):
+        if grabbed[i]:
+            continue
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                key = (int(gx[i]) + ox, int(gy[i]) + oy)
+                for j in buckets.get(key, []):
+                    if j <= i or grabbed[j]:
+                        continue
+                    dx = x[i] - x[j]
+                    dy = y[i] - y[j]
+                    min_d = (half_w[i] + half_w[j]) * 0.72
+                    d2 = dx * dx + dy * dy
+                    if 1e-8 < d2 < min_d * min_d:
+                        d = math.sqrt(d2)
+                        nxp, nyp = dx / d, dy / d
+                        push = (min_d - d) * 0.5
+                        x[i] += nxp * push
+                        x[j] -= nxp * push
+                        y[i] += nyp * push
+                        y[j] -= nyp * push
+                        rv = (vx[i] - vx[j]) * nxp + (vy[i] - vy[j]) * nyp
+                        if rv < 0:
+                            imp = -rv * 0.35
+                            vx[i] += imp * nxp; vy[i] += imp * nyp
+                            vx[j] -= imp * nxp; vy[j] -= imp * nyp
 
-    # Phase-specific behavior
-    # Overload: density/duplication feel through clustering and agitation
-    if wOver > 0.01:
-        vx += (mxx - x) * 0.00035 * wOver * (0.4 + 0.6*sint)
-        vy += (myy - y) * 0.00035 * wOver * (0.4 + 0.6*sint)
-        vx += np.sin(t*2.2 + phase*4.0) * 0.0018 * wOver
-        vy += np.cos(t*2.0 + phase*3.5) * 0.0018 * wOver
-    # Collapse: climax chaos
-    if wCollapse > 0.01:
-        vx += np.sin(t*5.0 + phase*8.0) * 0.005 * wCollapse
-        vy += np.cos(t*4.2 + phase*7.0) * 0.005 * wCollapse
-        glitch = glitch * 0.98
-    # Rebirth: reconstruct
-    if wRebirth > 0.01:
-        vx += (home_x - x) * 0.0018 * wRebirth
-        vy += (home_y - y) * 0.0018 * wRebirth
-        glitch *= (1.0 - 0.06*wRebirth)
+    glitch *= 0.9
+    alpha = np.ones(n, dtype=np.float32)
 
-    # Gentle collisions
-    rng = np.random.default_rng(int(t*60) % 2**31)
-    for _ in range(min(n, 140)):
-        i = int(rng.integers(0, n)); j = int(rng.integers(0, n))
-        if i == j: continue
-        ddx = x[i]-x[j]; ddy = y[i]-y[j]
-        d2 = ddx*ddx + ddy*ddy
-        min_d = 0.085 * (base_scale[i]+base_scale[j]) * 0.5
-        if 1e-8 < d2 < min_d*min_d:
-            d = math.sqrt(d2)
-            push = (min_d - d) * 0.018
-            nxp, nyp = ddx/d, ddy/d
-            vx[i] += nxp*push; vy[i] += nyp*push
-            vx[j] -= nxp*push; vy[j] -= nyp*push
-
-    # Damping / clamp
-    damp = 0.988*wMemory + 0.984*wOver + 0.975*wCollapse + 0.985*wRebirth
-    if reduced: damp = min(damp, 0.965)
-    vx *= damp; vy *= damp
-    vmax = 0.018*wMemory + 0.038*wOver + 0.075*wCollapse + 0.025*wRebirth
-    vmax *= (0.5 if reduced else 1.0)
-    spd = np.sqrt(vx*vx+vy*vy) + 1e-6
-    mask = spd > vmax
-    vx[mask] *= vmax/spd[mask]; vy[mask] *= vmax/spd[mask]
-
-    x += vx * (1.0 + bass_f*0.25)
-    y += vy * (1.0 + bass_f*0.25)
-
-    # Wrap
-    limx = aspect + 0.22
-    limy = 1.18
-    x = (x + limx) % (2*limx) - limx
-    y = (y + limy) % (2*limy) - limy
-
-    # Rotation - calm in Memory
-    rot_noise = 0.002*wMemory + 0.008*wOver + 0.03*wCollapse + 0.004*wRebirth
-    rotv += np.sin(phase + t*0.5) * rot_noise * chaos
-    rotv *= 0.985
-    rot += rotv * speed * (0.3 if reduced else 1.0)
-
-    # Glitch decay
-    glitch *= 0.96
-    alpha = np.clip(1.0 - glitch*0.05, 0.85, 1.0)
-
-    # Scale/depth/parallax
-    parallax_f = parallax
-    scale = base_scale * (0.6 + 0.75*depth) * (1.0 + bass_f*0.12)
-    # in Memory, slightly larger breathing; in Collapse, jittery
-    scale *= (1.0 + 0.02*np.sin(t*0.7 + phase)*wMemory)
-    scale *= (1.0 + (np.random.default_rng(int(t*30)%10000).random(n).astype(np.float32)-0.5)*0.08*wCollapse)
-
-    S['x'],S['y'],S['vx'],S['vy'] = x,y,vx,vy
-    S['rot'],S['rotv'] = rot,rotv
+    S['x'], S['y'], S['vx'], S['vy'] = x, y, vx, vy
+    S['rot'], S['rotv'] = rot, rotv
     S['glitch'] = glitch
+    S['grab'] = grab
+    S['pmx'], S['pmy'] = float(mxx), float(myy)
+    S['last_lsel'] = float(lsel)
+    S['t'] = float(S.get('t', 0.0)) + dt
 
-    cols = ['tx','ty','tz','scale','rotz','icon','alpha','glitch','depth','phase','state_id','state_intensity']
+    sidf = float(max(0.0, min(3.0, state_id)))
+    sint = float(max(0.0, min(1.0, state_intensity)))
+    scale = base_scale * (0.6 + 0.75 * depth)
+
+    cols = ['tx', 'ty', 'tz', 'scale', 'rotz', 'icon', 'alpha', 'glitch', 'depth', 'phase', 'state_id', 'state_intensity']
     data = [
-        x, y, depth * 0.5 * (0.7 + parallax_f*0.6), scale, rot, S['icon'], alpha, glitch, depth, phase,
+        x, y, depth * 0.5, scale, rot, S['icon'], alpha, glitch, depth, phase,
         np.full(n, sidf, dtype=np.float32), np.full(n, sint, dtype=np.float32)
     ]
-    # resize table if needed
-    if tab.numRows != n+1 or tab.numCols != len(cols):
+    if tab.numRows != n + 1 or tab.numCols != len(cols):
         tab.clear()
         tab.appendRow(cols)
         for _ in range(n):
-            tab.appendRow([0]*len(cols))
-    # write rows
+            tab.appendRow([0] * len(cols))
     for i in range(n):
         row = [float(d[i]) for d in data]
-        tab.replaceRow(i+1, row)
+        tab.replaceRow(i + 1, row)
