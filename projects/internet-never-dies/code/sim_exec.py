@@ -85,6 +85,11 @@ def onFrameStart(frame):
         dt *= 0.5
     sim_dt = dt * max(0.2, speed)
 
+    # normalize mouse to 0..1 (handles -1..1 or 0..1 inputs)
+    if mx < -0.001 or mx > 1.001: mx = (mx + 1.0) * 0.5
+    if my < -0.001 or my > 1.001: my = (my + 1.0) * 0.5
+    mx = max(0.0, min(1.0, mx))
+    my = max(0.0, min(1.0, my))
     aspect = 16.0 / 9.0
     mxx = (mx - 0.5) * 2.0 * aspect
     myy = (my - 0.5) * 2.0
