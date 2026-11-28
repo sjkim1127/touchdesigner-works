@@ -90,7 +90,6 @@ def onFrameStart(frame):
     if my < -0.001 or my > 1.001: my = (my + 1.0) * 0.5
     mx = max(0.0, min(1.0, mx))
     my = max(0.0, min(1.0, my))
-    my = 1.0 - my  # screen-space y is top-down; sim expects bottom-up
     aspect = 16.0 / 9.0
     mxx = (mx - 0.5) * 2.0 * aspect
     myy = (my - 0.5) * 2.0
@@ -115,7 +114,7 @@ def onFrameStart(frame):
         dy = y - myy
         d2 = dx * dx + dy * dy
         i = int(np.argmin(d2))
-        if d2[i] < (0.35 * 0.35):
+        if d2[i] < (0.45 * 0.45):
             grab = i
             S['grab_off'] = np.array([x[i] - mxx, y[i] - myy], dtype=np.float32)
     if lsel <= 0.5 and last_lsel > 0.5:
